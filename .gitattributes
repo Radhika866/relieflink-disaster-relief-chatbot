@@ -1,0 +1,5 @@
+# Store text files with LF line endings so diffs are clean on Windows, Linux and macOS
+* text=auto
+*.pdf binary
+*.png binary
+*.db binary
