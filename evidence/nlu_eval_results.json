@@ -1,0 +1,37 @@
+{
+  "utterances": 40,
+  "intent_accuracy": 0.975,
+  "intent_correct": 39,
+  "slot_precision": 1.0,
+  "slot_recall": 1.0,
+  "slot_f1": 1.0,
+  "slot_counts": {
+    "true_positive": 51,
+    "false_positive": 0,
+    "false_negative": 0
+  },
+  "errors": [
+    {
+      "text": "new delivery: 500 food packets",
+      "expected_intent": "receive_stock",
+      "got_intent": "inform",
+      "slot_errors": []
+    }
+  ],
+  "latency": {
+    "runs": 3,
+    "median_ms_per_run": [
+      1.479,
+      1.322,
+      1.741
+    ],
+    "median_ms": 1.479
+  },
+  "environment": {
+    "python": "3.13.2",
+    "platform": "Windows-11-10.0.26200-SP0",
+    "sqlite": "3.45.3",
+    "nlu_backend": "rule",
+    "seed_version": "2026-12-phase1-v1"
+  }
+}
