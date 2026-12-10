@@ -1,0 +1,18 @@
+# Page theme. No secrets belong in this file.
+[theme]
+base = "light"
+primaryColor = "#2563eb"
+backgroundColor = "#ffffff"
+secondaryBackgroundColor = "#f4f6f9"
+textColor = "#1c2430"
+font = "sans serif"
+
+[server]
+# Redraw open pages automatically when a source file is saved.
+runOnSave = true
+
+[client]
+toolbarMode = "minimal"
+
+[browser]
+gatherUsageStats = false
