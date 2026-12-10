@@ -1,0 +1,5 @@
+# UC4 - allocate by location priority
+show requests
+Allocate pending requests for water cans
+no
+how many water cans do we have?

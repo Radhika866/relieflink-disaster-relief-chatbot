@@ -21,15 +21,15 @@
   "latency": {
     "runs": 3,
     "median_ms_per_run": [
-      1.479,
-      1.322,
-      1.741
+      3.332,
+      4.368,
+      3.719
     ],
-    "median_ms": 1.479
+    "median_ms": 3.719
   },
   "environment": {
-    "python": "3.13.2",
-    "platform": "Windows-11-10.0.26200-SP0",
+    "python": "3.13.5",
+    "platform": "Windows-11-10.0.22631-SP0",
     "sqlite": "3.45.3",
     "nlu_backend": "rule",
     "seed_version": "2026-12-phase1-v1"

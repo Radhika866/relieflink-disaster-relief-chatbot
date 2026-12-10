@@ -1,0 +1,5 @@
+# UC5 - block a duplicate request and a duplicate allocation
+Riverside camp needs 150 food packets
+Riverside camp needs 150 food packets
+allocate it
+allocate it

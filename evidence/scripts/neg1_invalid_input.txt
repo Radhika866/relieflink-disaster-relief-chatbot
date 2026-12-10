@@ -1,0 +1,9 @@
+# NEG1 - invalid and empty input
+Allocate minus 50 tents
+cancel
+allocate many tents
+cancel
+<empty>
+we received 2.5 tents
+cancel
+how many tents do we have?

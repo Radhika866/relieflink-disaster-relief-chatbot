@@ -1,0 +1,5 @@
+# UC3 - create a request across three turns (multi-turn context)
+Riverside camp needs supplies
+food packets
+150
+show requests

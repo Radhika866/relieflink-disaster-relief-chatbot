@@ -1,0 +1,9 @@
+# NEG2 - unknown item and location, ambiguity, out of scope, recovery
+Send 20 unicorn kits to Atlantis
+hygiene kits
+Hilltop shelter
+what's the weather today?
+we need kits at lakeside
+medical kits
+status of R-0005
+Did we receive 200 blankets?

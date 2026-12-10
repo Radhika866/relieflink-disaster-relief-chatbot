@@ -1,0 +1,3 @@
+# UC2 - receive stock
+We received 200 blankets
+how many blankets do we have?

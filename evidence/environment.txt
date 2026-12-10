@@ -1,0 +1,8 @@
+Python      : 3.13.5
+Platform    : Windows-11-10.0.22631-SP0
+SQLite      : 3.45.3
+pytest      : 8.3.4
+NLU backend : rule (no model was used for any evidence in this folder)
+Seed data   : 2026-12-phase1-v1
+Streamlit   : 1.45.1
+Git commit  : 57521d7

@@ -1,0 +1,3 @@
+# UC1 - check stock
+How many water cans do we have?
+show stock

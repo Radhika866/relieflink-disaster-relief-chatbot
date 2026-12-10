@@ -1,0 +1,7 @@
+# UC6 - shortage flagged, partial allocation only after approval
+Allocate 500 tents to Hilltop shelter
+yes
+partial
+status of R-0007
+we received 400 tents
+allocate R-0007
