@@ -7,7 +7,7 @@ file, and the file is never committed (see ``.gitignore``).
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, Optional
 
@@ -31,12 +31,15 @@ def read_env_file(path: Path) -> Dict[str, str]:
 @dataclass(frozen=True)
 class Settings:
     db_path: str
-    nlu_backend: str          # "ollama" (model first, rules as backup) or "rule"
+    nlu_backend: str          # "ollama" or "gemini" (model first, rules as backup), or "rule"
     ollama_url: str
     ollama_model: str
     ollama_timeout: float
     model_threshold: float    # a rule match at or above this is "confident"
     log_dir: str              # empty string switches turn logging off
+    gemini_api_key: str = field(default="", repr=False)  # secret: never printed or logged
+    gemini_model: str = "gemini-3.5-flash-lite"
+    gemini_timeout: float = 10.0
 
 
 def load_settings(env_file: Optional[Path] = None) -> Settings:
@@ -46,7 +49,7 @@ def load_settings(env_file: Optional[Path] = None) -> Settings:
         return os.environ.get(key, file_values.get(key, default))
 
     backend = get("NLU_BACKEND", "ollama").strip().lower()
-    if backend not in ("rule", "ollama"):
+    if backend not in ("rule", "ollama", "gemini"):
         backend = "ollama"
 
     db_path = get("RELIEFLINK_DB", "data/relieflink.db")
@@ -65,4 +68,7 @@ def load_settings(env_file: Optional[Path] = None) -> Settings:
         ollama_timeout=float(get("OLLAMA_TIMEOUT_SECONDS", "10")),
         model_threshold=float(get("MODEL_CONFIDENCE_THRESHOLD", "0.6")),
         log_dir=log_dir,
+        gemini_api_key=get("GEMINI_API_KEY", "").strip(),
+        gemini_model=get("GEMINI_MODEL", "gemini-3.5-flash-lite").strip(),
+        gemini_timeout=float(get("GEMINI_TIMEOUT_SECONDS", "10")),
     )

@@ -8,7 +8,7 @@ import pytest
 from conftest import BLANKETS, FOOD, HILLTOP, LAKESIDE, MEDICAL, RIVERSIDE, TENTS, WATER
 
 from src.nlu.base import NLUBackendError
-from src.nlu.llm_parser import HybridParser, OllamaParser
+from src.nlu.llm_parser import GeminiParser, HybridParser, OllamaParser
 from src.nlu.rule_parser import RuleParser
 
 
@@ -275,3 +275,76 @@ def test_hybrid_does_not_ask_the_model_about_an_answer_to_its_own_question(catal
 def test_model_parser_refuses_to_run_without_a_model_name(catalog):
     with pytest.raises(NLUBackendError):
         OllamaParser(catalog, "http://localhost:11434", "", 1.0, fake_transport("{}")).parse("x")
+
+
+# -------------------------------------------- Gemini, chosen with a flag --
+def gemini(catalog, transport, key="test-key"):
+    return GeminiParser(catalog, key, "test-model", 1.0, transport)
+
+
+def test_gemini_reads_the_message_and_rules_supply_the_numbers(catalog):
+    calls = []
+
+    def transport(url, payload, timeout):
+        calls.append((url, payload))
+        content = json.dumps({"intent": "create_request", "item": None, "location": "Hilltop shelter"})
+        return {"candidates": [{"content": {"parts": [{"text": content}]}}]}
+
+    hybrid = HybridParser(RuleParser(catalog), gemini(catalog, transport))
+    result = hybrid.parse("40 tents")
+    assert hybrid.backend == "gemini+rule" and result.backend == "gemini"
+    assert result.intent == "create_request" and result.slots["quantity"] == 40
+    assert result.slots["location_id"] == HILLTOP
+    url, payload = calls[0]
+    assert url.endswith("/models/test-model:generateContent") and "test-key" not in url
+    assert payload["contents"][0]["parts"][0]["text"] == "40 tents"
+
+
+def test_gemini_key_is_sent_as_a_header(catalog, monkeypatch):
+    seen = []
+
+    def fake_http(url, payload, timeout, headers=None):
+        seen.append((url, headers))
+        return {"candidates": [{"content": {"parts": [{"text": '{"intent": "help"}'}]}}]}
+
+    monkeypatch.setattr("src.nlu.llm_parser.http_transport", fake_http)
+    assert gemini(catalog, None).parse("help").intent == "help"
+    assert seen[0][1] == {"x-goog-api-key": "test-key"} and "test-key" not in seen[0][0]
+
+
+def test_gemini_without_a_key_falls_back_to_rules_without_calling_out(catalog):
+    def must_not_run(url, payload, timeout):
+        raise AssertionError("no request should be sent without a key")
+
+    hybrid = HybridParser(RuleParser(catalog), gemini(catalog, must_not_run, key=""))
+    result = hybrid.parse("how many tents")
+    assert result.backend == "rule (model unavailable)" and result.slots["item_id"] == TENTS
+    assert "GEMINI_API_KEY is not set" in result.notes
+
+
+def test_gemini_rejected_by_the_server_falls_back_to_rules(catalog):
+    def quota(url, payload, timeout):
+        raise urllib.error.HTTPError(url, 429, "Too Many Requests", {}, None)
+
+    result = HybridParser(RuleParser(catalog), gemini(catalog, quota)).parse("how many tents")
+    assert result.backend == "rule (model unavailable)" and "429" in result.notes[-1]
+
+
+@pytest.mark.parametrize("reply", [{}, {"candidates": []}, {"candidates": [{"finishReason": "SAFETY"}]}])
+def test_gemini_reply_without_text_is_a_backend_error(catalog, reply):
+    with pytest.raises(NLUBackendError):
+        gemini(catalog, lambda url, payload, timeout: reply).parse("x")
+
+
+@pytest.mark.parametrize("flag, expected", [
+    ("gemini", "gemini+rule"), ("ollama", "ollama+rule"), ("rule", "rule"),
+])
+def test_the_flag_chooses_the_backend(catalog, monkeypatch, tmp_path, flag, expected):
+    from src.config import load_settings
+    from src.nlu.base import build_parser
+
+    monkeypatch.setenv("NLU_BACKEND", flag)
+    monkeypatch.setenv("GEMINI_API_KEY", "secret-key")
+    settings = load_settings(tmp_path / "missing.env")
+    assert build_parser(settings, catalog).backend == expected
+    assert "secret-key" not in repr(settings)
