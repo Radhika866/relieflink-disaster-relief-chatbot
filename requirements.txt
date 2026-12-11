@@ -1,6 +1,8 @@
-pandas==3.1.2
-google-genai==3.9.0
-pydantic==2.14.4
-python-dotenv==1.2.4
-streamlit==1.68.0
-pytest==9.2.0
+# Runtime
+streamlit>=1.50      # chat, fragments (auto-refresh) and width="stretch"; tested on 1.56
+                     # altair and pandas (demand chart) are installed with streamlit
+# Tests
+pytest>=7.4          # pytest.ini uses the pythonpath option (pytest 7+)
+
+# Everything else is the Python standard library (sqlite3, difflib, urllib, json).
+# For the report, record the exact versions you ran with:  pip freeze > evidence/pip_freeze.txt

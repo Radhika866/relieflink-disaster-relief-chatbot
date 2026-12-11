@@ -1,212 +1,242 @@
-<!--
-File:   README.md
-Owner:  <Coordinator name> (<Reg No>)
--->
-# ReliefLink: a conversational disaster-relief supply allocation assistant
+# ReliefLink
 
-**Group 62** · Conversational AI (S1-26_AIMLCZG521) · Assignment 1, Phase I · tag `assignment-1`
+A conversational assistant that helps a disaster-relief coordinator track stock, take supply
+requests, allocate stock by location priority, refuse duplicate allocations and flag shortages.
 
-ReliefLink is a chat assistant for a relief-warehouse coordinator. In plain English it can:
+BITS Pilani WILP, Conversational AI (S1-26_AIMLCZG521), Assignment 1 Phase I, **Group 62**:
+*Disaster-relief supply allocation assistant*. Stack: Python, Streamlit, SQLite.
 
-- answer stock questions
-- record incoming supplies
-- take supply requests from affected states over several turns
-- allocate stock in **priority order**
+> All data is synthetic. Every allocation is **simulated**: stock is reserved in the database,
+> nothing is dispatched in the real world.
 
-It enforces the two rules of the Group 62 brief, in Python and again in the database:
+## What it does
 
-1. **No duplicate allocations.** A location can't hold two live requests for the same item, and a request can't be allocated twice.
-2. **Shortages are flagged, never resolved silently.** When stock is insufficient, nothing is reserved until the coordinator approves a partial allocation.
+| You say | ReliefLink does |
+| --- | --- |
+| "How many water cans do we have?" | Reads stock from the database |
+| "We received 200 blankets" | Adds stock in one transaction and writes an audit row |
+| "Riverside camp needs supplies" → "food packets" → "150" | Builds a request over three turns without asking anything twice |
+| "Allocate pending requests for water cans" | Reserves stock, most urgent location first |
+| "Riverside camp needs food packets" (before giving a quantity) | Reports the existing request by code before asking anything, instead of starting a second one |
+| "Riverside camp needs 150 food packets" (again) | Refuses the duplicate and names the existing request |
+| "Allocate 200 water cans to Lakeside school" (its own request there asks for 100) | Reserves nothing: says the existing request is for a different amount, and how to proceed |
+| "Allocate 500 tents to Hilltop shelter" (120 in stock) | Flags the shortage, reserves nothing, and waits for a decision |
 
-Every action reply starts with the real outcome, **SUCCESS**, **SIMULATED**, **FAILED** or **PENDING APPROVAL**, so the bot can't claim something that didn't happen.
+Every reply about a backend action starts with one of four labels, set by the code that ran the
+database change and never by the wording:
 
-> All data is **synthetic**. State names are real; stock levels, priorities and requests are invented.
-> Allocations are **simulated**: stock is reserved in the database, nothing is dispatched.
+| Label | Meaning |
+| --- | --- |
+| `[SUCCESS]` | A real database read or write completed |
+| `[SIMULATED]` | Committed in the database, standing in for a real-world dispatch |
+| `[FAILED]` | Nothing changed; the reply says why |
+| `[PENDING APPROVAL]` | Nothing changed yet; the user must decide |
 
----
+## Architecture in one paragraph
 
-## Architecture
+A message passes through four modules in a fixed order. **Understanding** turns text into an
+intent and slots. The **dialogue manager** keeps the conversation state, asks for missing or
+unclear details, and chooses a backend action. The **allocation engine** applies the rules inside
+a single SQLite transaction and returns a status. The **response builder** fills a template from
+that result. A local language model (Ollama) reads each message first; the rule parser runs
+alongside it as the backup and as the only source of numbers, and takes over whenever the model is
+unreachable or returns something unusable. The model never decides whether an allocation happens. Diagrams, interfaces and design decisions are in
+[docs/architecture.md](docs/architecture.md).
 
-```mermaid
-flowchart TD
-    U[Coordinator] -->|message| UI[Streamlit chat · app.py]
-    UI --> O[Orchestrator<br/>preprocess · error handling · turn log]
-    O --> N{Understanding}
-    N -->|main| G[Gemini parser<br/>structured JSON output]
-    N -->|fallback on any error| R[Rule parser<br/>regex + catalogue + typo matching]
-    G --> V[Validation against the DB catalogue<br/>hallucination & question guards]
-    V --> D[Dialogue manager<br/>state · slot filling · clarification · approvals]
-    R --> D
-    D -->|action| S[Services<br/>inventory · requests · allocation]
-    S -->|one transaction| DB[(SQLite<br/>items · locations · inventory<br/>requests · allocations · audit_log)]
-    S -->|ActionResult + status| D
-    D -->|outcomes| T[Response builder<br/>status label first · numbers from DB]
-    T --> UI
-    UI2[Inventory page] -->|read only| DB
 ```
-
-**Design principle:** Gemini only *understands* messages. Python code and SQLite *decide and record*. Everything Gemini returns is checked before it's used:
-
-- item and location names must exist in the database
-- a quantity must actually appear in the user's message
-- a question such as "did we receive 200 blankets?" can never trigger a write
-
-If Gemini is unavailable (no key, no network, quota, bad output), the rule parser answers instead and the chat keeps working.
-
-| Step | File | What happens |
-|---|---|---|
-| Input preprocessing | `src/orchestrator.py` | Strip control characters, collapse spaces, reject empty or >300-character messages |
-| Understanding | `src/nlu/llm_parser.py`, `src/nlu/parser.py` | Intent + slots (item, quantity, location, request id), ambiguity, unknown values, typo corrections |
-| Dialogue management | `src/dialogue/manager.py`, `state.py` | Merge details across turns, ask for one missing detail at a time, clarify, wait for approval, resolve "it" |
-| Application logic | `src/services/*.py` | Validation, duplicate / priority / shortage rules, one all-or-nothing transaction |
-| State persistence | `st.session_state`, SQLite | Conversation state per browser session; stock, requests, allocations and audit log in the DB |
-| Response generation | `src/responses.py` | Templates filled from the result data; status label first |
-
----
+app.py / cli.py ──> orchestrator ──> nlu ──> dialogue ──> services ──> SQLite
+                          ^                                   │
+                          └────────── responses <─────────────┘
+```
 
 ## Prerequisites
 
-- **Python 3.11 or later** (the pinned pandas and Streamlit need 3.11+; developed and tested on Python 3.14.11, macOS)
-- A **Google Gemini API key** for the main understanding engine. You can get a free one at <https://aistudio.google.com/apikey>.
-  *Optional:* without a key, the app runs fully offline on the rule parser.
-- Internet access for Gemini. Nothing else is needed: SQLite is part of Python.
+- Python 3.10 or later, a final release (tested on 3.13.2, Windows 11). Python 3.10.0
+  release candidates (for example 3.10.0rc2) break Streamlit's live connection because of a
+  Python bug (bpo-45121): the page loads but the chat never answers.
+- No API key or internet connection is needed
+- Recommended: a local [Ollama](https://docs.ollama.com/api/chat) server with a model pulled
+  (`ollama pull llama3.2`). Without it the assistant still works: every message is understood by
+  the rule parser and the turn log records `rule (model unavailable)`. Set `NLU_BACKEND=rule` to
+  skip the model entirely.
 
-## Setup and installation
+## Setup
 
 ```bash
 git clone <repository-url>
-cd <repository-folder>
-
-python3 -m venv .venv
+cd relieflink
+python -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-
-cp .env.example .env               # then put your key in .env
-python -m src.db.seed --reset      # create the database with synthetic demo data
+cp .env.example .env               # optional; the defaults work without it
+python -m src.db.seed --reset      # creates data/relieflink.db with the demo data
+ollama pull llama3.2               # the model that reads each message first (recommended)
 ```
 
-`.env` settings (see `.env.example`). **Never commit `.env`.**
-
-| Variable | Default | Meaning |
-|---|---|---|
-| `GEMINI_API_KEY` | none | Your Gemini key. If missing, the rule parser is used |
-| `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Gemini model name |
-| `NLU_BACKEND` | `gemini` | `gemini` = Gemini with automatic rule fallback; `rules` = offline only |
-| `RELIEFLINK_DB` | `data/relieflink.db` | Database file location |
+Keep Ollama running while you use the assistant. If it is not running, the assistant still works:
+the rule parser answers every message and the turn log (`logs/turns.jsonl`) records why.
 
 ## Run
 
 ```bash
-python -m streamlit run app.py     # opens http://localhost:8501
+streamlit run app.py               # chat page with a live view of stock and requests
+python cli.py                      # the same assistant in the terminal
+python cli.py --reset              # terminal chat starting from fresh demo data
 ```
 
-Use `python -m streamlit`, not plain `streamlit`: it guarantees the Streamlit inside `.venv` runs. A system-wide Streamlit cannot see the project's packages and fails with `No module named 'pydantic'`.
-
-- **Chat page:** talk to ReliefLink. The sidebar shows:
-  - the active understanding engine
-  - live stock and requests
-  - the dialogue state (debug)
-  - **New chat**, **Reset data** and **Download transcript** buttons
-- **Inventory page** (sidebar link): headline numbers, available stock vs open demand per item, shortage flags, and recent activity from the audit log. It is read-only; all changes go through the chat.
+The Streamlit page has four headline numbers at the top, refreshed live. The sidebar is a menu of
+pages: **Assistant** (the full-width chat, the active understanding backend (`ollama+rule`), quick-reply buttons for a waiting decision, and a key to
+the four status labels) and four live database views — **Stock**, **Requests** (with location
+priority), **Demand vs stock** (a chart of open demand against available stock per item, so a
+shortage is visible before you ask) and **Audit log**. Every database page re-reads SQLite every
+few seconds, so a change made in another tab or from the terminal shows up without a click. The
+sidebar's Session controls offer a transcript download, a new conversation and a demo-data reset.
 
 ## Expected input and output
 
-| You type | ReliefLink replies |
-|---|---|
-| `How many water bottles do we have?` | `[SUCCESS] water bottles: 600 bottles available (600 on hand, 0 reserved).` |
-| `We received 200 blankets` | `[SUCCESS] Added 200 blankets. Now 400 pieces on hand, 400 available.` |
-| `Kerala needs supplies` → `blankets` → `150` | `Which item does Kerala need?` → `How many blankets does Kerala need?` → `[SUCCESS] Request R-6 created: 150 blankets for Kerala (priority 2). Status OPEN.` |
-| `allocate it` | `[SIMULATED] Reserved 150 blankets for Kerala (R-6). Now 150 of 150 allocated, status ALLOCATED.` |
-| `Allocate pending requests for water bottles` | `[PENDING APPROVAL]` R-1 Assam (priority 1) is served; R-2 Bihar is **short** (needs 300, 200 available) and nothing is reserved for it until you reply `partial` or `no` |
-| `Assam needs 100 blankets` (twice) | Second time: `[FAILED] Not created: this would duplicate an existing request. R-6 already covers …` |
-| `Assam needs food` | `Did you mean rice bags or baby food?` |
-| `Goa needs 20 blankets` | `I don't know the location 'goa'. Known locations: Assam, Bihar, Gujarat, Kerala, Odisha.` |
-| `What's the weather today?` | `Sorry, I can only help with relief stock, requests and allocations.` |
+Plain English messages, one task at a time. A short session from a fresh database:
 
-Typing `help` in the chat lists everything the bot can do.
+```
+you> Riverside camp needs supplies
+bot> Which item does Riverside camp need? Items: water cans, food packets, blankets, tents, medical kits, hygiene kits.
+you> food packets
+bot> How many food packets does Riverside camp need? Please give a whole number.
+you> 150
+bot> [SUCCESS] Request created. R-0007: 150 food packets for Riverside camp (priority 1). Status OPEN.
+     No stock is reserved yet. Say 'allocate it' to reserve stock for this request.
+you> allocate it
+bot> [SIMULATED] 150 food packets reserved for Riverside camp (R-0007). Request is now ALLOCATED. 250 packets still available.
+     This is a simulated allocation: stock is reserved in the system, nothing has been dispatched.
+```
+
+Full transcripts for all six use cases and four negative scenarios are in
+[evidence/transcripts/](evidence/transcripts/). Use cases are specified in
+[docs/use_cases.md](docs/use_cases.md).
+
+Demo data (from `src/db/seed.py`): six items (water cans 500, food packets 400, blankets 150,
+tents 120, medical kits 60, hygiene kits 80), four locations (Riverside camp priority 1, Hilltop
+shelter 2, Lakeside school 2, Market Road centre 3) and six open requests R-0001 to R-0006.
 
 ## Tests
 
 ```bash
-pytest                              # all 91 tests, about 1 second
-pytest tests/test_allocation.py -v  # one module, verbose
+pytest                              # all 162 tests
+pytest tests/test_allocation.py -v  # database rules and the allocation engine
+pytest tests/test_nlu.py -v         # rules, model-first understanding, fallback to rules
+pytest tests/test_dialogue.py -v    # dialogue manager on its own, with a fake backend
+pytest tests/test_end_to_end.py -v  # whole pipeline: T1-T10 and robustness
+pytest tests/test_ui_helpers.py -v  # badges, dashboard numbers, quick replies
 ```
 
-Each test runs on its own fresh temporary database, and **no test calls the real Gemini API**. The Gemini path is tested with a simulated client, so the results are the same on every run.
+Each test builds its own freshly seeded database in a temporary folder, so tests are independent
+and never touch the demo data. The test plan, expected and actual results, and the defects found
+are in [docs/test_report.md](docs/test_report.md).
 
-| File | Owner | Tests | Covers |
-|---|---|---|---|
-| `tests/test_nlu.py` | Member 1 | 34 | Intents and slots, question guard, typos, ambiguity, unknown values; Gemini output validation (invented quantity dropped, items not in the DB rejected, misspellings corrected); fallback when Gemini fails |
-| `tests/test_dialogue.py` | Member 2 | 16 | Multi-turn context with no re-asking, "allocate it", clarification, shortage approval, out-of-scope then resume, give-up after 3 failed answers |
-| `tests/test_allocation.py` | Member 3 | 26 | Duplicate request and allocation blocked (also at DB level), priority order, shortage reserves nothing, partial approval, rollback, inventory overview |
-| `tests/test_end_to_end.py` | Member 4 | 15 | Scenario tests T1–T6 and negative tests T7–T10 through the full pipeline; every action reply starts with its real status |
+## Reproducing the evidence
 
-Each chat turn is also logged to `logs/turns.jsonl`. The log records the intent, slots, understanding source, statuses, replies and latency.
+```bash
+python evidence/generate_evidence.py
+```
 
-## Project structure
+This regenerates every transcript, the full pytest log, the understanding evaluation and an
+environment file, all from real runs. Results recorded in this repository:
+
+| Measure | Result | How it was measured |
+| --- | --- | --- |
+| Automated tests | 162 of 162 passing | `pytest`, log in `evidence/test_results.txt` |
+| Intent accuracy | 97.5% (39 of 40) | `evidence/nlu_eval.py` on `evidence/nlu_eval_set.json` |
+| Slot precision / recall / F1 | 1.000 / 1.000 / 1.000 | same run |
+| Duplicate allocations committed | 0 | asserted in `tests/test_allocation.py` |
+| Replies claiming success without a commit | 0 | asserted in `tests/test_end_to_end.py` |
+| Median time per message, full pipeline | about 1.5 ms | three repeated runs, rule backend (a local model adds its own response time per message) |
+
+Read these with two cautions. The 40 evaluation sentences were written by the same author as the
+rules, so they are a development set and will overstate accuracy on unseen wording. The timings
+come from the machine named in `evidence/environment.txt`; rerun the script on BITS Prayogshala
+and report those figures.
+
+## Configuration
+
+Copy `.env.example` to `.env`. No setting is a secret.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `NLU_BACKEND` | `ollama` | `ollama`: the model reads each message first, rules are the backup; `rule`: rules only, offline |
+| `RELIEFLINK_DB` | `data/relieflink.db` | SQLite file |
+| `RELIEFLINK_LOG_DIR` | `logs` | Folder for `turns.jsonl`; empty switches logging off |
+| `OLLAMA_URL` | `http://localhost:11434` | Ollama server |
+| `OLLAMA_MODEL` | `llama3.2` | Model tag, the one you pulled with `ollama pull` |
+| `OLLAMA_TIMEOUT_SECONDS` | `10` | Give up and fall back to rules after this long; after a connection failure the model is left alone for 60 s |
+| `MODEL_CONFIDENCE_THRESHOLD` | `0.6` | A rule match at or above this is "confident": the model's `out_of_scope` cannot override it |
+
+Record the model tag, its quantisation, the Ollama version and the
+hardware in the report, and rerun the evaluation with it. If the model is unreachable or returns
+invalid output the assistant falls back to the rules and logs the reason.
+
+## Repository layout
 
 ```
-app.py                     Streamlit chat page
-pages/1_Inventory.py       Read-only inventory page
+app.py                  Streamlit interface
+.streamlit/config.toml  page theme
+cli.py                  terminal chat and transcript replay
 src/
-  models.py                Shared contracts: Status, Intent, NLUResult, ActionResult, Prompt, Reply
-  orchestrator.py          One entry point per message; preprocessing, error handling, turn log
-  responses.py             Outcome -> reply text (status label first)
-  nlu/llm_parser.py        Gemini parser, validation, hybrid fallback, build_parser()
-  nlu/parser.py            Rule parser and DB catalogue (fallback)
-  dialogue/state.py        DialogueState: frame, pending decision, context memory
-  dialogue/manager.py      DialogueManager: what to do with each message
-  services/inventory.py    check_stock, receive_stock, stock_overview, recent_activity
-  services/requests.py     create_request (duplicate blocking), list_requests
-  services/allocation.py   allocate_request, allocate_pending (priority, shortage)
-  db/schema.sql            Tables + database-level rules (unique index, CHECKs)
-  db/database.py           Connections, all-or-nothing transactions, audit log
-  db/seed.py               Synthetic demo data
-tests/                     pytest suite (one file per member)
-evidence/                  Scripted conversations, generated transcripts, NLU evaluation, test results
-docs/                      Use cases (D1), architecture (D2), test report (D4), data, references, AI disclosure
-report/                    Group_62_A1_PhaseI_Report.pdf
-.github/workflows/         CI: runs pytest on every push (no API key needed)
-.streamlit/config.toml     Page theme
-CONTRIBUTIONS.md           Contribution matrix (D5)
-STREAM_LINK.txt            Microsoft Stream video link
-.env.example               Safe configuration template (no secrets)
-requirements.txt           Pinned dependencies
+  models.py             shared data types: the contracts between modules
+  config.py             settings from environment and .env
+  orchestrator.py       message-to-reply pipeline, error handling, turn log
+  logging_utils.py      JSON-lines turn log
+  ui_helpers.py         formatting helpers for the Streamlit page (unit tested)
+  nlu/                  model parser (first), rule parser (backup and numbers), hybrid
+  dialogue/             state, policies, frame-based dialogue manager
+  db/                   schema.sql, queries, seed data
+  services/             inventory, requests, allocation engine, executor
+  responses/            reply templates and status labels
+tests/                  162 pytest tests
+evidence/               scripts, generated transcripts, test log, evaluation
+docs/                   architecture, use cases, test report, references, AI disclosure
+report/                 Group_62_A1_PhaseI_Report.pdf
 ```
 
-## Limitations (Phase I)
+## Limitations
 
-- **Small evaluation set.** On 40 labelled messages, Gemini first scored 97.5% intent accuracy and slot F1 0.989, against 92.5% for the rule fallback alone (`evidence/nlu_eval_results_*.md`, discussed in `docs/test_report.md`). The set is written by the team; real coordinator messages are messier.
-- **Gemini availability.** Google sometimes returns "high demand" (503) or timeout errors. Those messages are answered by the rule fallback, which understands less varied wording.
-- **Free-tier quota.** The Gemini free tier limits requests per minute. When the limit is reached, replies come from the rule parser (marked `rules (fallback)` in the debug panel) until the quota resets.
-- **Gemini depends on the network.** It needs internet and a valid key, and is subject to free-tier rate limits. When it's unavailable, the rule fallback understands less varied wording.
-- **Limited number words.** The rule parser understands digits and simple number words ("fifty", "two hundred"), but not phrases like "three hundred and twenty".
-- **Narrow scope.** One warehouse, one coordinator role, English text only, no login or user roles.
-- **No cancellation or delivery.** Requests can't be cancelled or edited through the chat yet, and stock is reserved but never dispatched or delivered.
-- **Fixed locations and items.** The locations (5 states) and items (6) are fixed by the seed data.
-- **Conversation lost on refresh.** The conversation lives in the browser session, so a page refresh starts a new conversation. Database data persists.
-- **One writer at a time.** SQLite allows only one writer at once, which is fine for one coordinator but not for many concurrent users.
+1. **Without a running model, understanding falls back to rules.** The rules miss wording outside
+   their patterns; for example "new delivery: 500 food packets" is not recognised as a delivery
+   (the assistant then asks what to do with the items). The model in front of the rules is there to
+   catch such wording, but the evaluation figures above are for the rules alone. English only.
+2. **One item and one location per message.** "We need water and food" gets a question asking
+   which to do first.
+3. **One warehouse.** Stock is a single pool.
+4. **A fully allocated request stays active.** A location cannot raise a second request for the
+   same item until the first is cancelled, because delivery and closure arrive in Phase II.
+5. **No user accounts or roles.** Anyone using the chat is treated as the coordinator, and the
+   coordinator approves their own shortage decisions.
+6. **Received stock is written without a confirmation step.** A mistyped quantity must be
+   corrected by hand.
+7. **Conversation state is per browser session** and is lost on refresh; the database is not.
+8. **Quantities must be plain numbers.** "2k" or "a dozen" are not understood.
+9. **The Streamlit page layout has no automated test.** Its helpers and the pipeline are tested,
+   but the page itself must be checked by running it.
+10. **The model backend is tested automatically only with stand-ins** (a fake server and an
+    unreachable one), so the tests stay reproducible. Record the real model run (tag, size,
+    Ollama version, hardware) in the report.
+11. **SQLite allows one writer at a time**, which suits a single-coordinator demo.
 
 ## Planned Phase II extension
 
-Phase II adds the extensions listed in the brief:
+Demand forecasting from request history, a map of stock and requests by location, priority-based
+allocation suggestions that a coordinator approves, and delivery tracking for each allocation.
 
-- **Demand forecasting** from request history
-- **Map-based supply visibility** per state
-- **Priority-based allocation suggestions** explained in natural language
-- **Delivery tracking** (dispatched / in transit / delivered)
+## Team ownership
 
-## Team and ownership
+| Member | Module | Files |
+| --- | --- | --- |
+| Member 1 | Understanding (model first, rules as backup) | `src/nlu/`, `tests/test_nlu.py`, `evidence/nlu_eval.py`, `evidence/nlu_eval_set.json` |
+| Member 2 | Dialogue manager | `src/dialogue/`, `src/models.py`, `tests/test_dialogue.py` |
+| Member 3 | Database and allocation engine | `src/db/`, `src/services/`, `tests/conftest.py`, `tests/test_allocation.py`, `docs/SYNTHETIC_DATA.md` |
+| Member 4 | Interface, responses, integration | `app.py`, `cli.py`, `src/orchestrator.py`, `src/responses/`, `src/logging_utils.py`, `src/config.py`, `src/ui_helpers.py`, `tests/test_end_to_end.py`, `tests/test_ui_helpers.py`, `evidence/generate_evidence.py` |
 
-| Member | Registration No. | Module | Files |
-|---|---|---|---|
-| <Member 1> | <Reg No> | Understanding (NLU) | `src/nlu/`, `tests/test_nlu.py` |
-| <Member 2> | <Reg No> | Dialogue manager | `src/models.py`, `src/dialogue/`, `tests/test_dialogue.py` |
-| <Member 3> | <Reg No> | Database and allocation engine | `src/db/`, `src/services/`, `tests/test_allocation.py`, `tests/conftest.py` |
-| <Member 4> | <Reg No> | Interface, responses and integration | `app.py`, `pages/`, `src/orchestrator.py`, `src/responses.py`, `tests/test_end_to_end.py` |
+Names, registration numbers and commit evidence are in [CONTRIBUTIONS.md](CONTRIBUTIONS.md).
 
-Coordinator: <name>. Each file's header names its owner. Video: see `STREAM_LINK.txt`.
+## AI assistance and references
 
-## AI assistance
-
-AI coding assistance (Claude, via Claude Code) was used while building this project. `docs/AI_ASSISTANCE.md` and the report disclose which parts were generated and how each member reviewed, tested and can explain their own module.
+AI assistance is disclosed in [docs/AI_ASSISTANCE.md](docs/AI_ASSISTANCE.md). Sources are listed
+in [docs/REFERENCES.md](docs/REFERENCES.md).
