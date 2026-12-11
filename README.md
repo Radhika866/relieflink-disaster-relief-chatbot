@@ -161,12 +161,15 @@ Copy `.env.example` to `.env`. No setting is a secret.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `NLU_BACKEND` | `ollama` | `ollama`: the model reads each message first, rules are the backup; `rule`: rules only, offline |
+| `NLU_BACKEND` | `ollama` | `ollama` or `gemini`: that model reads each message first, rules are the backup; `rule`: rules only, offline |
 | `RELIEFLINK_DB` | `data/relieflink.db` | SQLite file |
 | `RELIEFLINK_LOG_DIR` | `logs` | Folder for `turns.jsonl`; empty switches logging off |
 | `OLLAMA_URL` | `http://localhost:11434` | Ollama server |
 | `OLLAMA_MODEL` | `llama3.2` | Model tag, the one you pulled with `ollama pull` |
 | `OLLAMA_TIMEOUT_SECONDS` | `10` | Give up and fall back to rules after this long; after a connection failure the model is left alone for 60 s |
+| `GEMINI_API_KEY` | empty | Needed for `gemini`. Put it in `.env` only, never in a commit |
+| `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Gemini model name |
+| `GEMINI_TIMEOUT_SECONDS` | `10` | As for Ollama. With `gemini`, message text is sent to Google |
 | `MODEL_CONFIDENCE_THRESHOLD` | `0.6` | A rule match at or above this is "confident": the model's `out_of_scope` cannot override it |
 
 Record the model tag, its quantisation, the Ollama version and the
@@ -229,10 +232,10 @@ allocation suggestions that a coordinator approves, and delivery tracking for ea
 
 | Member | Module | Files |
 | --- | --- | --- |
-| Member 1 | Understanding (model first, rules as backup) | `src/nlu/`, `tests/test_nlu.py`, `evidence/nlu_eval.py`, `evidence/nlu_eval_set.json` |
-| Member 2 | Dialogue manager | `src/dialogue/`, `src/models.py`, `tests/test_dialogue.py` |
-| Member 3 | Database and allocation engine | `src/db/`, `src/services/`, `tests/conftest.py`, `tests/test_allocation.py`, `docs/SYNTHETIC_DATA.md` |
-| Member 4 | Interface, responses, integration | `app.py`, `cli.py`, `src/orchestrator.py`, `src/responses/`, `src/logging_utils.py`, `src/config.py`, `src/ui_helpers.py`, `tests/test_end_to_end.py`, `tests/test_ui_helpers.py`, `evidence/generate_evidence.py` |
+| Member 1: Mondeddu Radhika | Understanding (model first, rules as backup) | `src/nlu/`, `tests/test_nlu.py`, `evidence/nlu_eval.py`, `evidence/nlu_eval_set.json` |
+| Member 2: Kuruba Buchannagari Shanmukh Sai | Dialogue manager | `src/dialogue/`, `src/models.py`, `tests/test_dialogue.py` |
+| Member 3: Karicharla GNV Swamy Naidu | Database and allocation engine | `src/db/`, `src/services/`, `tests/conftest.py`, `tests/test_allocation.py`, `docs/SYNTHETIC_DATA.md` |
+| Member 4: Pratyanshu Sharma | Interface, responses, integration | `app.py`, `cli.py`, `src/orchestrator.py`, `src/responses/`, `src/logging_utils.py`, `src/config.py`, `src/ui_helpers.py`, `tests/test_end_to_end.py`, `tests/test_ui_helpers.py`, `evidence/generate_evidence.py` |
 
 Names, registration numbers and commit evidence are in [CONTRIBUTIONS.md](CONTRIBUTIONS.md).
 
